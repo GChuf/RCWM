@@ -21,7 +21,7 @@ goto start )
 
 set curdir=%cd%
 
-IF NOT EXIST "%folder%" (echo Source folder does not exist: %folder% && timeout /t 1 >nul && echo Exiting . . . && timeout /t 2 > nul && exit )
+IF NOT EXIST "%folder%" (echo Source folder does not exist: "%folder%" && timeout /t 1 >nul && echo Exiting . . . && timeout /t 2 > nul && exit )
 cd /d "%folder%"
 for %%I in (.) do set fname=%%~nxI
 cd /d "%curdir%"
@@ -34,10 +34,10 @@ goto :f2
 
 :f1
 IF EXIST "%fname%\" (
-echo Folder with the same name already exists: %fname%
+echo Folder with the same name already exists: "%fname%"
 goto :choice
 ) ELSE (
-echo File with the same name already exists: %fname%
+echo File with the same name already exists: "%fname%"
 echo Cannot continue!
 pause
 exit
