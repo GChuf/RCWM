@@ -66,6 +66,10 @@ function Get-ParentFolder([string]$path, [string]$name) {
 	return $folder
 }
 
+function Test-SameDirectory([string]$path1, [string]$path2) {
+	return [string]::Equals($path1.TrimEnd("\"), $path2.TrimEnd("\"), [System.StringComparison]::OrdinalIgnoreCase)
+}
+
 function NoListAvailable {
 	if ($mode -eq "m") {
 		Write-Line "List of folders to be $string1 does not exist!"
@@ -345,6 +349,12 @@ If ( $copy -eq $True ) {
 
 		#if folder (or file) exists in the destination
 		if ((Test-Directory $destinationToCheck) -or (Test-File $destinationToCheck)) {
+			if ($command -eq "rcmov" -and (Test-SameDirectory $destination $sourceDirFullPath)) {
+				#it's already there - overwriting a folder with itself would delete it
+				Write-ColorLine "$fullPath is already in $destDirectoryDisplay" red
+				$failedCount++
+				continue
+			}
 			#store folders for merge prompt
 			#overwrite - or just copy
 			[string[]]$merge += $fullPath
