@@ -287,6 +287,7 @@ If ( $copy -eq $True ) {
 	Write-Line ""
 
 	$missingCount = 0
+	$failedCount = 0
 	foreach ($fullPath in $sourcesArray) {
 
 		if (Test-Directory $fullPath) { #if source is a folder
@@ -376,6 +377,7 @@ If ( $copy -eq $True ) {
 			}
 			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 			& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+			if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 			if ($command -eq "rcmov" -and $isDirectory) {
 				if ($LASTEXITCODE -lt 8) { #anything less than 8 is OK from robocopy
@@ -402,11 +404,12 @@ If ( $copy -eq $True ) {
 
 			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 			& $robocopy "$sourceDirFullPath" "$destination" $flag /E /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+			if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 			Write-Line "Finished $string3 $sourceDirFullPath"
 		} else {
 
-			Write-Line "Successfully copied" $($sourcesArrayLength - $merge.length - $missingCount) "out of" $sourcesArrayLength "items."
+			Write-Line "Successfully copied" $($sourcesArrayLength - $merge.length - $missingCount - $failedCount) "out of" $sourcesArrayLength "items."
 
 			if ($merge.length -eq 1) {
 				Write-Line "The following folder or file already exists inside" $destDirectoryDisplay":"
@@ -480,6 +483,7 @@ If ( $copy -eq $True ) {
 
 							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+							if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 							if ($command -eq "rcmov" -and $isDirectory) {
 								if ($LASTEXITCODE -lt 8) { #anything less than 8 is OK from robocopy
@@ -550,6 +554,7 @@ If ( $copy -eq $True ) {
 
 							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32"
 							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32
+							if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 							if ($command -eq "rcmov" -and $isDirectory) {
 								#robocopy already removed the files it moved, the ones left were skipped (already exist in destination) or failed
@@ -617,6 +622,12 @@ If ( $copy -eq $True ) {
 		Clear-List
 	}
 	Write-Line ""
-	Write-ColorLine "Finished!" blue
-	Wait-Seconds 1
+	if ($failedCount -gt 0) {
+		#keep the window open, so the errors from robocopy can be read
+		Write-ColorLine "Not everything was $string1 - see the errors above." red
+		[void](Read-Line "Press Enter to exit")
+	} else {
+		Write-ColorLine "Finished!" blue
+		Wait-Seconds 1
+	}
 }
