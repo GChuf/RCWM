@@ -142,24 +142,6 @@ function Test-Failed {
 	return ($LASTEXITCODE -ge 8) #anything less than 8 is OK from robocopy
 }
 
-#remove a directory and its subdirectories, but only the ones that are empty - never deletes files
-#links and junctions are left alone
-function Remove-EmptyDirectories([string]$path) {
-	try {
-		foreach ($subDir in [System.IO.Directory]::GetDirectories($path)) {
-			if (-not ([System.IO.File]::GetAttributes($subDir) -band [System.IO.FileAttributes]::ReparsePoint)) {
-				Remove-EmptyDirectories $subDir
-			}
-		}
-		if ([System.IO.Directory]::GetFileSystemEntries($path).Length -eq 0) {
-			[System.IO.File]::SetAttributes($path, [System.IO.FileAttributes]::Directory) #read-only folders can't be deleted
-			[System.IO.Directory]::Delete($path)
-		}
-	} catch {
-		Write-Line "Could not remove $path ($($_.Exception.Message.Trim()))"
-	}
-}
-
 $command = $args[0] #copy / move / mirror
 $mode = $args[1] #single, multiple, paste (from clipboard)
 
@@ -635,16 +617,15 @@ If ( $copy -eq $True ) {
 								continue
 							}
 
-							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32"
-							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32
+							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32"
+							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32
 							if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 							if ($command -eq "rcmov" -and $isDirectory) {
-								#robocopy already removed the files it moved, the ones left were skipped (already exist in destination) or failed
+								#robocopy already removed everything it moved, files that are left were skipped (already exist in destination) or failed
 								if ($LASTEXITCODE -ge 8) {
 									Write-ColorLine "Robocopy failed for some files (exit code $LASTEXITCODE)" red
 								}
-								Remove-EmptyDirectories $sourceDirFullPath
 								if (Test-Directory $sourceDirFullPath) {
 									Write-ColorLine "Files that were not moved are still in $sourceDirFullPath" yellow
 								}
