@@ -1,9 +1,8 @@
 Windows Registry Editor Version 5.00
 
 ;revert back to Win11 default context menu
+;only in HKCU - the same key in HKLM is how windows 11 registers its new context menu, without it the old menu stays
 
 [-HKEY_CURRENT_USER\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}]
-
-[-KEY_LOCAL_MACHINE\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}]
 
 ;done
