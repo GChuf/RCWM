@@ -174,6 +174,10 @@ if ($args[2] -eq $null) #pwsh 4 and less, uses rcp.cmd: reg add HKCU\SOFTWARE\RC
 
 $destDirectoryDisplay = "'" + $destDir + "'"
 
+#destination for files: when copying directly into a drive, "C:" alone would mean the current directory on that drive (usually system32)
+$destDirFiles = [string]$destDir
+if ($destDirFiles.EndsWith(":")) { $destDirFiles += "\" }
+
 $pwshV2 = ($psversiontable.PSVersion.Major -eq 2)
 
 if ($mode -eq "p") {
@@ -335,7 +339,7 @@ If ( $copy -eq $True ) {
 			$sourceDirFullPath = Get-ParentFolder $fullPath $filename
 
 			#dest: target dir
-			[string]$destination = [string]$destDir
+			[string]$destination = $destDirFiles
 
 			#destination check for merge
 			[string]$destinationToCheck = [string]$destDir + "\" + [string]$filename
@@ -487,7 +491,7 @@ If ( $copy -eq $True ) {
 
 
 								#dest: target dir
-								[string]$destination = [string]$destDir
+								[string]$destination = $destDirFiles
 
 								#destination check for merge
 								[string]$destinationToCheck = [string]$destDir + "\" + [string]$filename
@@ -558,7 +562,7 @@ If ( $copy -eq $True ) {
 								#and is empty in case source is a folder
 								$sourceDirFullPath = Get-ParentFolder $fullPath $filename
 								#dest: target dir
-								[string]$destination = [string]$destDir
+								[string]$destination = $destDirFiles
 
 								#destination check for merge
 								[string]$destinationToCheck = [string]$destDir + "\" + [string]$filename
