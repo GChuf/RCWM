@@ -15,6 +15,7 @@ Windows Registry Editor Version 5.00
 @="Mirror Destination Directory"
 "NoWorkingDirectory"=""
 "Icon"="rcwmimg.dll,-20"
+"MultiSelectModel"="Single"
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Directory\Background\shell\mirror\command]
 @="pwsh -NoProfile -ExecutionPolicy Bypass \"C:\\Program Files\\RCWM\\rcp.ps1\" miror s \"%V\""
