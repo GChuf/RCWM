@@ -234,6 +234,7 @@ If ( $copy -eq $True ) {
 	Write-Host ""
 
 	$missingCount = 0
+	$failedCount = 0
 	foreach ($fullPath in $sourcesArray) {
 
 		if (Test-Path -LiteralPath "$fullPath" -PathType Container) { #if source is a folder
@@ -323,6 +324,7 @@ If ( $copy -eq $True ) {
 			}
 			Write-Host "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 			& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+			if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 			if ($command -eq "rcmov" -and $isDirectory) {
 				if ($LASTEXITCODE -lt 8) { #anything less than 8 is OK from robocopy
@@ -349,11 +351,12 @@ If ( $copy -eq $True ) {
 
 			Write-Host "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 			& $robocopy "$sourceDirFullPath" "$destination" $flag /E /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+			if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 			echo "Finished $string3 $sourceDirFullPath"
 		} else {
 
-			Write-host "Successfully copied" $($sourcesArrayLength - $merge.length - $missingCount) "out of" $sourcesArrayLength "items."
+			Write-host "Successfully copied" $($sourcesArrayLength - $merge.length - $missingCount - $failedCount) "out of" $sourcesArrayLength "items."
 
 			if ($merge.length -eq 1) {
 				Write-host "The following folder or file already exists inside" $destDirectoryDisplay":"
@@ -428,6 +431,7 @@ If ( $copy -eq $True ) {
 
 							Write-Host "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+							if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 							if ($command -eq "rcmov" -and $isDirectory) {
 								if ($LASTEXITCODE -lt 8) { #anything less than 8 is OK from robocopy
@@ -499,6 +503,7 @@ If ( $copy -eq $True ) {
 
 							Write-Host "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32"
 							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32
+							if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 							if ($command -eq "rcmov" -and $isDirectory) {
 								#Write-Host "removing: $sourceDirFullPath"
@@ -559,7 +564,19 @@ If ( $copy -eq $True ) {
 	} else {
 		Remove-ItemProperty -Path "HKCU:\SOFTWARE\RCWM\$command" -Name * | Out-Null
 	}
+<<<<<<< HEAD
 	echo ""
 	Write-Host "Finished!" -ForegroundColor blue
 	Start-Sleep 1
+=======
+	Write-Line ""
+	if ($failedCount -gt 0) {
+		#keep the window open, so the errors from robocopy can be read
+		Write-ColorLine "Not everything was $string1 - see the errors above." red
+		[void](Read-Line "Press Enter to exit")
+	} else {
+		Write-ColorLine "Finished!" blue
+		Wait-Seconds 1
+	}
+>>>>>>> 9ab8ef2 (rcp: keep the window open when something wasn't copied)
 }
