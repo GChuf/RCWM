@@ -347,6 +347,12 @@ If ( $copy -eq $True ) {
 			continue
 		}
 
+		if ($isDirectory -and ([string]$destDir + "\").StartsWith($fullPath + "\", [System.StringComparison]::OrdinalIgnoreCase)) {
+			Write-ColorLine "Can't $string4 a folder into itself: $fullPath" red
+			$failedCount++
+			continue
+		}
+
 		#if folder (or file) exists in the destination
 		if ((Test-Directory $destinationToCheck) -or (Test-File $destinationToCheck)) {
 			if ($command -eq "rcmov" -and (Test-SameDirectory $destination $sourceDirFullPath)) {
@@ -620,7 +626,7 @@ If ( $copy -eq $True ) {
 				}
 			} Until ($Valid)
 		}
-	} elseif ($command -eq "miror") {
+	} elseif ($command -eq "miror" -and $failedCount -eq 0) {
 		Write-ColorLine "Destination directory with the same name does not exist under $destDir" red
 		Wait-Seconds 3
 		exit
