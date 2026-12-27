@@ -37,10 +37,10 @@ goto :f2
 
 :f1
 IF EXIST "%fname%\" (
-echo Folder with the same name already exists: %fname%
+echo Folder with the same name already exists: "%fname%"
 goto :choice
 ) ELSE (
-echo File with the same name already exists: %fname%
+echo File with the same name already exists: "%fname%"
 echo Cannot continue!
 pause
 exit

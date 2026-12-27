@@ -21,7 +21,7 @@ goto start )
 
 :start
 
-IF NOT EXIST "%folder%" (echo Link Source does not exist: %folder% && timeout /t 1 >nul && echo Exiting . . . && timeout /t 1 > nul && exit )
+IF NOT EXIST "%folder%" (echo Link Source does not exist: "%folder%" && timeout /t 1 >nul && echo Exiting . . . && timeout /t 1 > nul && exit )
 
 cd /d "%folder%"
 for %%I in (.) do set fname=%%~nxI
@@ -35,12 +35,12 @@ goto :f2
 
 :f1
 IF EXIST "%fname%\" (
-echo Folder with the same name already exists: %fname%
+echo Folder with the same name already exists: "%fname%"
 echo Cannot continue!
 timeout /t 4
 exit
 ) ELSE (
-echo File with the same name already exists: %fname%
+echo File with the same name already exists: "%fname%"
 echo Cannot continue!
 timeout /t 4
 exit
