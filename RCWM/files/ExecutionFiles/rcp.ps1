@@ -53,6 +53,24 @@ function NoListAvailable {
 	}
 }
 
+#remove a directory and its subdirectories, but only the ones that are empty - never deletes files
+#links and junctions are left alone
+function Remove-EmptyDirectories([string]$path) {
+	try {
+		foreach ($subDir in [System.IO.Directory]::GetDirectories($path)) {
+			if (-not ([System.IO.File]::GetAttributes($subDir) -band [System.IO.FileAttributes]::ReparsePoint)) {
+				Remove-EmptyDirectories $subDir
+			}
+		}
+		if ([System.IO.Directory]::GetFileSystemEntries($path).Length -eq 0) {
+			[System.IO.File]::SetAttributes($path, [System.IO.FileAttributes]::Directory) #read-only folders can't be deleted
+			[System.IO.Directory]::Delete($path)
+		}
+	} catch {
+		Write-Host "Could not remove $path ($($_.Exception.Message.Trim()))"
+	}
+}
+
 $command = $args[0] #copy / move / mirror
 $mode = $args[1] #single, multiple, paste (from clipboard)
 
@@ -506,8 +524,14 @@ If ( $copy -eq $True ) {
 							if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 							if ($command -eq "rcmov" -and $isDirectory) {
-								#Write-Host "removing: $sourceDirFullPath"
-								cmd.exe /c rd /s /q "$sourceDirFullPath"
+								#robocopy already removed the files it moved, the ones left were skipped (already exist in destination) or failed
+								if ($LASTEXITCODE -ge 8) {
+									Write-Host "Robocopy failed for some files (exit code $LASTEXITCODE)" -ForegroundColor red
+								}
+								Remove-EmptyDirectories $sourceDirFullPath
+								if (Test-Path -LiteralPath "$sourceDirFullPath") {
+									Write-Host "Files that were not moved are still in $sourceDirFullPath" -ForegroundColor yellow
+								}
 							}
 
 							echo "Finished $string3 $sourceDirFullPath\$filename"
