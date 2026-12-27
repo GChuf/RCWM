@@ -31,6 +31,33 @@ $Host.UI.RawUI.WindowTitle = "RCWM: robocopy"
 
 $robocopy = "$env:SystemRoot\System32\robocopy.exe"
 
+#These replace Write-Host, Read-Host, Start-Sleep and Remove-ItemProperty.
+#Avoid cmdlets from Microsoft.PowerShell.Utility and Microsoft.PowerShell.Management in this script (also echo, measure, Test-Path, New-Item, Add-Type):
+#the first use of each module makes powershell load it, which takes longer than the rest of the script
+function Write-Line { [Console]::WriteLine($args -join " ") }
+
+function Write-ColorLine([string]$text, [string]$color) {
+	[Console]::ForegroundColor = $color
+	[Console]::WriteLine($text)
+	[Console]::ResetColor()
+}
+
+function Read-Line([string]$text) {
+	[Console]::Write($text + ": ")
+	[Console]::ReadLine()
+}
+
+function Wait-Seconds([int]$seconds) { [System.Threading.Thread]::Sleep($seconds * 1000) }
+
+function Clear-List {
+	$listKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("SOFTWARE\RCWM\$command", $true)
+	foreach ($name in $listKey.GetValueNames()) { $listKey.DeleteValue($name) }
+	$listKey.Close()
+}
+
+function Test-Directory([string]$path) { [System.IO.Directory]::Exists($path) }
+function Test-File([string]$path) { [System.IO.File]::Exists($path) }
+
 #folder of a file, without the trailing backslash - windows powershell quotes paths with spaces,
 #and the backslash in "C:\my folder\" would escape the closing quote. Drives keep it (C:\)
 function Get-ParentFolder([string]$path, [string]$name) {
@@ -39,24 +66,54 @@ function Get-ParentFolder([string]$path, [string]$name) {
 	return $folder
 }
 
+#true if both paths lead to the same folder, even through a mapped drive or a link
+function Test-SameDirectory([string]$path1, [string]$path2) {
+	$path1 = $path1.TrimEnd("\")
+	$path2 = $path2.TrimEnd("\")
+	if ([string]::Equals($path1, $path2, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+
+	#different paths - create a temporary file in the first folder and check if it shows up in the second one
+	$file = "\rcwm-" + [System.Guid]::NewGuid() + ".tmp"
+	try {
+		$stream = [System.IO.File]::Create($path1 + $file, 1, [System.IO.FileOptions]::DeleteOnClose)
+		$found = Test-File ($path2 + $file)
+		$stream.Close()
+		return $found
+	} catch {
+		return $false #no write access
+	}
+}
+
+#true if the destination is $folder or a folder inside it, even through a mapped drive or a link
+#$name has to exist in the destination - then it also has to show up inside $folder, so most folders can be ruled out quickly
+function Test-DestinationInside([string]$folder, [string]$name) {
+	$parts = ([string]$destDir).split("\")
+	$subDir = ""
+	for ($i = $parts.Length - 1; $i -ge 0; $i--) {
+		if ((Test-Directory "$folder$subDir\$name") -and (Test-SameDirectory $destDir "$folder$subDir")) { return $true }
+		$subDir = "\" + $parts[$i] + $subDir
+	}
+	return $false
+}
+
 function NoListAvailable {
 	if ($mode -eq "m") {
-		echo "List of folders to be $string1 does not exist!"
-		Start-Sleep 1
-		echo "Create the list by right-clicking on folders and selecting $string2."
-		Start-Sleep 3
+		Write-Line "List of folders to be $string1 does not exist!"
+		Wait-Seconds 1
+		Write-Line "Create the list by right-clicking on folders and selecting $string2."
+		Wait-Seconds 3
 		exit
 	} elseif ($mode -eq "s") {
-		echo "Folder to be $string1 does not exist!"
-		Start-Sleep 1
-		echo "Create one by right-clicking on a folder and selecting $string2."
-		Start-Sleep 3
+		Write-Line "Folder to be $string1 does not exist!"
+		Wait-Seconds 1
+		Write-Line "Create one by right-clicking on a folder and selecting $string2."
+		Wait-Seconds 3
 		exit
 	} elseif ($mode -eq "p") {
-		echo "Items to be $string1 do not exist!"
-		Start-Sleep 1
-		echo "Try selecting and pressing Ctrl+C again."
-		Start-Sleep 3
+		Write-Line "Items to be $string1 do not exist!"
+		Wait-Seconds 1
+		Write-Line "Try selecting and pressing Ctrl+C again."
+		Wait-Seconds 3
 		exit
 	}
 }
@@ -75,7 +132,7 @@ function Remove-EmptyDirectories([string]$path) {
 			[System.IO.Directory]::Delete($path)
 		}
 	} catch {
-		Write-Host "Could not remove $path ($($_.Exception.Message.Trim()))"
+		Write-Line "Could not remove $path ($($_.Exception.Message.Trim()))"
 	}
 }
 
@@ -143,16 +200,20 @@ if ($args[2] -eq $null) #pwsh 4 and less, uses rcp.cmd: reg add HKCU\SOFTWARE\RC
 
 $destDirectoryDisplay = "'" + $destDir + "'"
 
+#destination for files: when copying directly into a drive, "C:" alone would mean the current directory on that drive (usually system32)
+$destDirFiles = [string]$destDir
+if ($destDirFiles.EndsWith(":")) { $destDirFiles += "\" }
+
 $pwshV2 = ($psversiontable.PSVersion.Major -eq 2)
 
 if ($mode -eq "p") {
 
 	#get list form clipboard
 	#check if folders and files exist
-	Add-Type -AssemblyName System.Windows.Forms
+	[void][System.Reflection.Assembly]::LoadWithPartialName("System.Windows.Forms")
 
 	$sourcesArray = [System.Windows.Forms.Clipboard]::GetFileDropList()
-	$sourcesArrayLength = ($sourcesArray|measure).count
+	$sourcesArrayLength = @($sourcesArray | Where-Object {$_ -ne $null}).Length
 	if ($sourcesArrayLength -eq 0) {
 		NoListAvailable
 	}
@@ -166,7 +227,7 @@ if ($mode -eq "p") {
     $sourcesArray = $sourcesArrayKey.GetValueNames()
     $sourcesArrayKey.Close()
 
-	$sourcesArrayLength = ($sourcesArray|measure).count
+	$sourcesArrayLength = @($sourcesArray | Where-Object {$_ -ne $null}).Length
 
 	#delete '(default)' in first place
 	try {
@@ -194,9 +255,9 @@ if ($mode -eq "p") {
 if ($mode -ne "s") {
 
 	if ( $sourcesArrayLength -eq 1 ) {
-		Write-host "You're about to $string4 the following file/folder into" $destDirectoryDisplay":"
+		Write-Line "You're about to $string4 the following file/folder into" $destDirectoryDisplay":"
 	} else {
-		Write-host "You're about to $string4 the following" $sourcesArrayLength "files/folders into" $destDirectoryDisplay":"
+		Write-Line "You're about to $string4 the following" $sourcesArrayLength "files/folders into" $destDirectoryDisplay":"
 	}
 
 	$sourcesArray
@@ -204,11 +265,11 @@ if ($mode -ne "s") {
 	#Prompt
 	Do {
 		$Valid = $True
-		[string]$prompt = Read-Host -Prompt "Is this okay? (Y/N)"
+		[string]$prompt = Read-Line "Is this okay? (Y/N)"
 		Switch ($prompt) {
 
 			default {
-				Write-Host "Not a valid entry."
+				Write-Line "Not a valid entry."
 				$Valid = $False
 			}	
 
@@ -219,11 +280,11 @@ if ($mode -ne "s") {
 			{"n", "no" -contains $_} {
 
 				Do {
-					[string]$prompt = Read-Host -Prompt "Delete list of folders? (Y/N)"
+					[string]$prompt = Read-Line "Delete list of folders? (Y/N)"
 					Switch ($prompt) {
 					
 						default {
-							Write-Host "Not a valid entry."
+							Write-Line "Not a valid entry."
 							$Valid = $False
 						}	
 
@@ -231,16 +292,16 @@ if ($mode -ne "s") {
 							if ($mode -eq "p") {
 								[System.Windows.Forms.Clipboard]::Clear()
 							} else {
-								Remove-ItemProperty -Path "HKCU:\SOFTWARE\RCWM\$command" -Name * | Out-Null
+								Clear-List
 							}
-							Write-Host "List deleted."
-							Start-Sleep 2
+							Write-Line "List deleted."
+							Wait-Seconds 2
 							exit
 						}
 
 						{"n", "no" -contains $_} {
-							Write-Host "Aborting."
-							Start-Sleep 3
+							Write-Line "Aborting."
+							Wait-Seconds 3
 							exit
 						}
 
@@ -256,14 +317,14 @@ if ($mode -ne "s") {
 
 If ( $copy -eq $True ) {
 
-	Write-Host "Begin $string3 ..."
-	Write-Host ""
+	Write-Line "Begin $string3 ..."
+	Write-Line ""
 
 	$missingCount = 0
 	$failedCount = 0
 	foreach ($fullPath in $sourcesArray) {
 
-		if (Test-Path -LiteralPath "$fullPath" -PathType Container) { #if source is a folder
+		if (Test-Directory $fullPath) { #if source is a folder
 			$isDirectory = $true
 
 			$filename = ""
@@ -284,7 +345,7 @@ If ( $copy -eq $True ) {
 			#echo "checking destination: folder:"
 			#echo $destinationToCheck
 
-		} elseif (Test-Path -LiteralPath "$fullPath" -PathType Leaf) { #if source is a file
+		} elseif (Test-File $fullPath) { #if source is a file
 			$isDirectory = $false
 
 			$copyEmptyDirectoriesFlag = ""
@@ -304,20 +365,37 @@ If ( $copy -eq $True ) {
 			$sourceDirFullPath = Get-ParentFolder $fullPath $filename
 
 			#dest: target dir
-			[string]$destination = [string]$destDir
+			[string]$destination = $destDirFiles
 
 			#destination check for merge
 			[string]$destinationToCheck = [string]$destDir + "\" + [string]$filename
 
 		} else {
-			Write-Host "Source file or folder" $fullPath "does not exist!"
+			Write-Line "Source file or folder" $fullPath "does not exist!"
 			$missingCount++
-			Start-Sleep 1
+			Wait-Seconds 1
+			continue
+		}
+
+		if ($isDirectory -and ([string]$destDir + "\").StartsWith($fullPath + "\", [System.StringComparison]::OrdinalIgnoreCase)) {
+			Write-ColorLine "Can't $string4 a folder into itself: $fullPath" red
+			$failedCount++
 			continue
 		}
 
 		#if folder (or file) exists in the destination
-		if (Test-Path -literalPath "$destinationToCheck") {
+		if ((Test-Directory $destinationToCheck) -or (Test-File $destinationToCheck)) {
+			if ($command -eq "rcmov" -and (Test-SameDirectory $destination $sourceDirFullPath)) {
+				#it's already there - overwriting a folder with itself would delete it
+				Write-ColorLine "$fullPath is already in $destDirectoryDisplay" red
+				$failedCount++
+				continue
+			}
+			if ($isDirectory -and (Test-DestinationInside $fullPath $sourceDir)) {
+				Write-ColorLine "Can't $string4 a folder into itself: $fullPath" red
+				$failedCount++
+				continue
+			}
 			#store folders for merge prompt
 			#overwrite - or just copy
 			[string[]]$merge += $fullPath
@@ -330,24 +408,31 @@ If ( $copy -eq $True ) {
 					} else {
 						[System.IO.File]::Move($fullPath, $destinationToCheck)
 					}
-					echo "Finished $string3 $fullPath"
+					Write-Line "Finished $string3 $fullPath"
 					continue
 				} catch {
 					#e.g. a different volume mounted into a folder, or files in use - fall back to robocopy
-					Write-Host "Could not move by renaming ($($_.Exception.Message.Trim())), using robocopy ..."
+					Write-Line "Could not move by renaming ($($_.Exception.Message.Trim())), using robocopy ..."
 				}
 			}
 
 			#if the source! is a folder, make new directory with the same name as the folder being copied
 			if ($isDirectory) {
-				New-Item -Path "$destination" -ItemType Directory
-				if (!$?) { #if last command failed
-					Write-Host "Error!"
-					Start-Sleep 3
+				try {
+					[void][System.IO.Directory]::CreateDirectory($destination)
+				} catch {
+					Write-Line "Error! $($_.Exception.Message.Trim())"
+					Wait-Seconds 3
 					exit
 				}
+				if (Test-DestinationInside $fullPath $sourceDir) {
+					[System.IO.Directory]::Delete($destination) #the empty folder from above
+					Write-ColorLine "Can't $string4 a folder into itself: $fullPath" red
+					$failedCount++
+					continue
+				}
 			}
-			Write-Host "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
+			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 			& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
 			if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
@@ -356,14 +441,14 @@ If ( $copy -eq $True ) {
 					#Write-Host "removing: $sourceDirFullPath"
 					cmd.exe /c rd /s /q "$sourceDirFullPath"
 					if (!$?) { #if last command failed
-						Write-Host "Error!"
-						Start-Sleep 3
+						Write-Line "Error!"
+						Wait-Seconds 3
 						exit
 					}
 				}
 			}
 		
-			echo "Finished $string3 $sourceDirFullPath\$filename"
+			Write-Line "Finished $string3 $sourceDirFullPath\$filename"
 		}
 	}
 
@@ -374,35 +459,35 @@ If ( $copy -eq $True ) {
 			#Write-host "You're about to $string4 the following file/folder into" $destDirectoryDisplay":"
 			#$merge
 
-			Write-Host "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
+			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 			& $robocopy "$sourceDirFullPath" "$destination" $flag /E /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
 			if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
-			echo "Finished $string3 $sourceDirFullPath"
+			Write-Line "Finished $string3 $sourceDirFullPath"
 		} else {
 
-			Write-host "Successfully copied" $($sourcesArrayLength - $merge.length - $missingCount - $failedCount) "out of" $sourcesArrayLength "items."
+			Write-Line "Successfully copied" $($sourcesArrayLength - $merge.length - $missingCount - $failedCount) "out of" $sourcesArrayLength "items."
 
 			if ($merge.length -eq 1) {
-				Write-host "The following folder or file already exists inside" $destDirectoryDisplay":"
+				Write-Line "The following folder or file already exists inside" $destDirectoryDisplay":"
 			} else {
-				Write-host "The following" $merge.length "folders or files already exist inside" $destDirectoryDisplay":"
+				Write-Line "The following" $merge.length "folders or files already exist inside" $destDirectoryDisplay":"
 			}
 			$merge
 
 			Do {
 				$Valid = $True
-				Write-host "Would you like to [O]verwrite files, [M]erge, or [A]bort?"
-				Write-host "Overwrite flags: /E"
-				Write-host "Merge flags:     /E /XC /XN /XO"
-				[string]$prompt = Read-Host -Prompt "(O/M/A)"
+				Write-Line "Would you like to [O]verwrite files, [M]erge, or [A]bort?"
+				Write-Line "Overwrite flags: /E"
+				Write-Line "Merge flags:     /E /XC /XN /XO"
+				[string]$prompt = Read-Line "(O/M/A)"
 				Switch ($prompt) {
 					{"o", "overwrite" -contains $_} {
-						echo "Overwriting ..."
+						Write-Line "Overwriting ..."
 
 						foreach ($fullPath in $merge) {
 
-							if (Test-Path -LiteralPath "$fullPath" -PathType Container) { #if source is a folder
+							if (Test-Directory $fullPath) { #if source is a folder
 								$isDirectory = $true
 
 								$copyEmptyDirectoriesFlag = "/E"
@@ -424,7 +509,7 @@ If ( $copy -eq $True ) {
 								#echo "checking destination: folder:"
 								#echo $destinationToCheck
 
-							} elseif (Test-Path -LiteralPath "$fullPath" -PathType Leaf) { #if source is a file
+							} elseif (Test-File $fullPath) { #if source is a file
 								$isDirectory = $false
 
 								$copyEmptyDirectoriesFlag = ""
@@ -443,17 +528,17 @@ If ( $copy -eq $True ) {
 
 
 								#dest: target dir
-								[string]$destination = [string]$destDir
+								[string]$destination = $destDirFiles
 
 								#destination check for merge
 								[string]$destinationToCheck = [string]$destDir + "\" + [string]$filename
 							} else {
-								Write-Host "Source file or folder" $fullPath "does not exist!"
-								Start-Sleep 1
+								Write-Line "Source file or folder" $fullPath "does not exist!"
+								Wait-Seconds 1
 								continue
 							}
 
-							Write-Host "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
+							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
 							if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
@@ -462,20 +547,20 @@ If ( $copy -eq $True ) {
 									#Write-Host "removing: $sourceDirFullPath"
 									cmd.exe /c rd /s /q "$sourceDirFullPath"
 								} else {
-									Write-Host "Robocopy failed (exit code $LASTEXITCODE), source not removed: $sourceDirFullPath" -ForegroundColor red
+									Write-ColorLine "Robocopy failed (exit code $LASTEXITCODE), source not removed: $sourceDirFullPath" red
 								}
 							}
 
-							echo "Finished $string3 $sourceDirFullPath\$filename"
+							Write-Line "Finished $string3 $sourceDirFullPath\$filename"
 
 						}
 					}
 					{"m", "merge" -contains $_} {
-						Write-Host "Merging ..."
+						Write-Line "Merging ..."
 
 						foreach ($fullPath in $merge) {
 
-							if (Test-Path -LiteralPath "$fullPath" -PathType Container) { #if source is a folder
+							if (Test-Directory $fullPath) { #if source is a folder
 								$isDirectory = $true
 
 								$copyEmptyDirectoriesFlag = "/E"
@@ -497,7 +582,7 @@ If ( $copy -eq $True ) {
 								#echo "checking destination: folder:"
 								#echo $destinationToCheck
 
-							} elseif (Test-Path -LiteralPath "$fullPath" -PathType Leaf) { #if source is a file
+							} elseif (Test-File $fullPath) { #if source is a file
 								$isDirectory = $false
 
 								$copyEmptyDirectoriesFlag = ""
@@ -514,44 +599,44 @@ If ( $copy -eq $True ) {
 								#and is empty in case source is a folder
 								$sourceDirFullPath = Get-ParentFolder $fullPath $filename
 								#dest: target dir
-								[string]$destination = [string]$destDir
+								[string]$destination = $destDirFiles
 
 								#destination check for merge
 								[string]$destinationToCheck = [string]$destDir + "\" + [string]$filename
 							} else {
-								Write-Host "Source file or folder" $fullPath "does not exist!"
-								Start-Sleep 1
+								Write-Line "Source file or folder" $fullPath "does not exist!"
+								Wait-Seconds 1
 								continue
 							}
 
-							Write-Host "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32"
+							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32"
 							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32
 							if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 							if ($command -eq "rcmov" -and $isDirectory) {
 								#robocopy already removed the files it moved, the ones left were skipped (already exist in destination) or failed
 								if ($LASTEXITCODE -ge 8) {
-									Write-Host "Robocopy failed for some files (exit code $LASTEXITCODE)" -ForegroundColor red
+									Write-ColorLine "Robocopy failed for some files (exit code $LASTEXITCODE)" red
 								}
 								Remove-EmptyDirectories $sourceDirFullPath
-								if (Test-Path -LiteralPath "$sourceDirFullPath") {
-									Write-Host "Files that were not moved are still in $sourceDirFullPath" -ForegroundColor yellow
+								if (Test-Directory $sourceDirFullPath) {
+									Write-ColorLine "Files that were not moved are still in $sourceDirFullPath" yellow
 								}
 							}
 
-							echo "Finished $string3 $sourceDirFullPath\$filename"
+							Write-Line "Finished $string3 $sourceDirFullPath\$filename"
 
 						}
 					}
 					{"A", "abort" -contains $_} {
-						Write-Host "Aborted $string3 the remaining folders."
+						Write-Line "Aborted $string3 the remaining folders."
 
 						Do {
-							[string]$prompt = Read-Host -Prompt "Delete list of remaining folders? (Y/N)"
+							[string]$prompt = Read-Line "Delete list of remaining folders? (Y/N)"
 							Switch ($prompt) {
 
 								default {
-									Write-Host "Not a valid entry."
+									Write-Line "Not a valid entry."
 									$Valid = $False
 								}
 
@@ -560,44 +645,39 @@ If ( $copy -eq $True ) {
 									if ($mode -eq "p") {
 										[System.Windows.Forms.Clipboard]::Clear()
 									} else {
-										Remove-ItemProperty -Path "HKCU:\SOFTWARE\RCWM\$command" -Name * | Out-Null
+										Clear-List
 									}
-									Write-Host "List deleted."
-									Start-Sleep 2
+									Write-Line "List deleted."
+									Wait-Seconds 2
 									exit
 								}
 
 								{"n", "no" -contains $_} {
-									Write-Host "Aborting."
-									Start-Sleep 3
+									Write-Line "Aborting."
+									Wait-Seconds 3
 									exit
 								}
 							}
 						} Until ($Valid)
 					}
 					default {
-						Write-Host "Not a valid entry."
+						Write-Line "Not a valid entry."
 						$Valid = $False
 					}
 				}
 			} Until ($Valid)
 		}
-	} elseif ($command -eq "miror") {
-		Write-Host "Destination directory with the same name does not exist under $destDir" -ForegroundColor red
-		Start-Sleep 3
+	} elseif ($command -eq "miror" -and $failedCount -eq 0) {
+		Write-ColorLine "Destination directory with the same name does not exist under $destDir" red
+		Wait-Seconds 3
 		exit
 	}
 
 	if ($mode -eq "p") {
 		[System.Windows.Forms.Clipboard]::Clear()
 	} else {
-		Remove-ItemProperty -Path "HKCU:\SOFTWARE\RCWM\$command" -Name * | Out-Null
+		Clear-List
 	}
-<<<<<<< HEAD
-	echo ""
-	Write-Host "Finished!" -ForegroundColor blue
-	Start-Sleep 1
-=======
 	Write-Line ""
 	if ($failedCount -gt 0) {
 		#keep the window open, so the errors from robocopy can be read
@@ -607,5 +687,4 @@ If ( $copy -eq $True ) {
 		Write-ColorLine "Finished!" blue
 		Wait-Seconds 1
 	}
->>>>>>> 9ab8ef2 (rcp: keep the window open when something wasn't copied)
 }
