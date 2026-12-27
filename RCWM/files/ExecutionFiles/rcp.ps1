@@ -142,6 +142,40 @@ function Test-Failed {
 	return ($LASTEXITCODE -ge 8) #anything less than 8 is OK from robocopy
 }
 
+#links (junctions, symbolic links) to other folders inside the destination of a mirror, without the path of the destination
+function Get-Links([string]$subDir) {
+	#powershell 4 and less can't list folders with longer paths
+	if ("$longDestination$subDir".Length -ge 248 -and -not $longDestination.StartsWith("\\?\")) { return }
+
+	foreach ($directory in ([System.IO.DirectoryInfo]"$longDestination$subDir").GetDirectories()) {
+		$path = "$subDir\$($directory.Name)"
+		#OneDrive folders have the same attribute as links
+		if (($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and -not (Test-NormalFolder $path)) {
+			$path
+		} else {
+			Get-Links $path
+		}
+	}
+}
+
+#robocopy knows which folders are not links - with /XJD it lists only those. The log file keeps special characters in the names
+function Test-NormalFolder([string]$path) {
+	if (-not $script:normalFolders) {
+		$script:normalFolders = @{}
+		$log = [System.IO.Path]::GetTempFileName()
+		& $robocopy $destination "$log.none" /L /E /XJD /NFL /NJH /NJS /NC /NS /NP /R:0 "/UNILOG:$log" > $null
+		foreach ($line in [System.IO.File]::ReadAllLines($log, [System.Text.Encoding]::Unicode)) { $normalFolders[$line.Trim("`t")] = $true }
+		[System.IO.File]::Delete($log)
+	}
+	return $normalFolders.ContainsKey("$destination$path\")
+}
+
+function Stop-Mirror([string]$text) {
+	Write-ColorLine "Can't mirror: $text" red
+	[void](Read-Line "Press Enter to exit")
+	exit
+}
+
 $command = $args[0] #copy / move / mirror
 $mode = $args[1] #single, multiple, paste (from clipboard)
 
@@ -450,9 +484,20 @@ If ( $copy -eq $True ) {
 	if ($merge) {
 
 		if ($command -eq "miror") {
+			#/MIR would also delete files in other folders, if there are links to them in the destination
+			#windows powershell needs the prefix for paths longer than 260 characters, powershell 4 and less don't support it
+			Write-Line "Checking '$destination' ..."
+			$longDestination = ("\\?\" + $destination).Replace("\\?\\\", "\\?\UNC\")
+			try { [void]([System.IO.DirectoryInfo]$longDestination).GetDirectories() } catch { $longDestination = $destination }
+			try { $links = @(Get-Links) } catch { Stop-Mirror "could not check the destination for links ($($_.Exception.Message.Trim()))" }
+
 			#mirror runs in single mode (no prompt above), but /MIR deletes files - always confirm
 			Write-Host "You're about to mirror '$sourceDirFullPath' into '$destination'."
 			Write-Host "Files and folders in the destination that don't exist in the source will be DELETED." -ForegroundColor red
+			if ($links) {
+				Write-Host "These links in the destination will be DELETED too, but not the files in the folders they point to:" -ForegroundColor red
+				foreach ($link in $links) { Write-Host "$destination$link" }
+			}
 			Do {
 				$Valid = $True
 				[string]$prompt = Read-Host -Prompt "Is this okay? (Y/N)"
@@ -469,6 +514,12 @@ If ( $copy -eq $True ) {
 					}
 				}
 			} Until ($Valid)
+
+			try {
+				foreach ($link in $links) { [System.IO.Directory]::Delete("$longDestination$link") }
+			} catch {
+				Stop-Mirror "could not remove the link '$destination$link' ($($_.Exception.Message.Trim()))"
+			}
 
 			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
 			& $robocopy "$sourceDirFullPath" "$destination" $flag /E /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
