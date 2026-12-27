@@ -14,6 +14,15 @@ if ($winVerMajor -eq 10) {
 }
 
 
+#record an enabled option under InstallInfo
+function recordOption([string]$name) {
+	if ($installMode -eq "all") {
+		New-ItemProperty -Path "REGISTRY::HKEY_LOCAL_MACHINE\SOFTWARE\RCWM\InstallInfo" -Name $name 2>&1>$null
+	} else {
+		New-ItemProperty -Path "REGISTRY::HKEY_CURRENT_USER\SOFTWARE\RCWM\InstallInfo" -Name $name 2>&1>$null
+	}
+}
+
 cd ..\files\Temp
 
 if ( ($winVerMajor -ge 11) -or ( ($winVerMajor -eq 10) -and ($build -ge 22000) ) )  {
@@ -72,6 +81,7 @@ if ( ($winVerMajor -ge 11) -or ( ($winVerMajor -eq 10) -and ($build -ge 22000) )
 
 		cd $initialLocation
 
+		recordOption "Win11AddOldContextMenu"
 	}
 
 }
@@ -153,11 +163,7 @@ function DisablePwshTelemetry(){
 	#so windows opened from the context menu pick it up without logging off
 	[System.Environment]::SetEnvironmentVariable("POWERSHELL_TELEMETRY_OPTOUT", "1", "Machine")
 
-	if ($installMode -eq "all") {
-		New-ItemProperty -Path "REGISTRY::HKEY_LOCAL_MACHINE\SOFTWARE\RCWM\InstallInfo" -Name "DisablePwshTelemetry" 2>&1>$null
-	} else {
-		New-ItemProperty -Path "REGISTRY::HKEY_CURRENT_USER\SOFTWARE\RCWM\InstallInfo" -Name "DisablePwshTelemetry" 2>&1>$null
-	}
+	recordOption "DisablePwshTelemetry"
 }
 
 
@@ -222,6 +228,7 @@ function ShowFileExtensions() {
 
 		cd $initialLocation
 
+		recordOption "ShowFileExtensions"
 }
 
 function ShowHiddenFiles(){
@@ -269,6 +276,7 @@ function ShowHiddenFiles(){
 
 		cd $initialLocation
 
+		recordOption "ShowHiddenFiles"
 }
 
 
@@ -328,7 +336,7 @@ function prompt() {
 }
 
 function enableReg() {
-	param([string]$regFile, [string]$name, [string]$mode = $installMode)
+	param([string]$regFile, [string]$name)
 	#pwsh v2
 	$reg = get-childitem -path . -recurse -include $regFile -ErrorAction SilentlyContinue
 
@@ -339,13 +347,7 @@ function enableReg() {
 	}
 
 
-	if ($mode -eq "all") {
-		New-ItemProperty -Path "REGISTRY::HKEY_LOCAL_MACHINE\SOFTWARE\RCWM\InstallInfo" -Name $name 2>&1>$null
-	} else {
-		New-ItemProperty -Path "REGISTRY::HKEY_CURRENT_USER\SOFTWARE\RCWM\InstallInfo" -Name $name 2>&1>$null
-	}
-
-
+	recordOption $name
 
 }
 
