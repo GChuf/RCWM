@@ -39,6 +39,10 @@ $Host.UI.RawUI.WindowTitle = "RCWM: robocopy"
 
 $robocopy = "$env:SystemRoot\System32\robocopy.exe"
 
+#pwsh 7.3+ doesn't drop empty arguments ($flag, $copyEmptyDirectoriesFlag) - robocopy takes "" as "all files",
+#so copying or moving a single file would also take the other files in its folder
+if ($psversiontable.PSVersion.Major -ge 7) { $PSNativeCommandArgumentPassing = "Legacy" }
+
 #These replace Write-Host, Read-Host, Start-Sleep and Remove-ItemProperty.
 #Avoid cmdlets from Microsoft.PowerShell.Utility and Microsoft.PowerShell.Management in this script (also echo, measure, Test-Path, New-Item, Add-Type):
 #the first use of each module makes powershell load it, which takes longer than the rest of the script
