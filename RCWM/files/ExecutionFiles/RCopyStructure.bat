@@ -19,7 +19,7 @@ goto start )
 
 :start
 
-set curdir=%cd%
+set "curdir=%cd%"
 
 IF NOT EXIST "%folder%" (echo Source folder does not exist: "%folder%" && timeout /t 1 >nul && echo Exiting . . . && timeout /t 2 > nul && exit )
 cd /d "%folder%"

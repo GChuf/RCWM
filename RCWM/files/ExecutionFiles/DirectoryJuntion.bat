@@ -5,10 +5,10 @@ rem 65001: UTF-8 does not work on Win7
 chcp 65001 > nul
 title RCWM: Directory Junction
 
-set curdir=%cd%
+set "curdir=%cd%"
 set "folder="
 FOR /F "tokens=*" %%g IN ('powershell -NoProfile "$a='(default)'; if ( (Get-Item -Path Registry::HKCU\SOFTWARE\RCWM\dlink).property -eq $a) { echo 0 } else { echo (Get-Item -Path Registry::HKCU\SOFTWARE\RCWM\dlink).property }"') do (SET folder=%%g)
-cd %curdir%
+cd /d "%curdir%"
 
 IF "%folder%" == "" set "folder=0"
 IF "%folder%" == "0" (
