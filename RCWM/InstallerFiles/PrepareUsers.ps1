@@ -282,7 +282,8 @@ function regReplacements() {
 				$UUID = $userName.Split("\")[-1]
 				New-Item .\Temp\$UUID -ItemType "directory" 2>&1>$null
 
-				(Get-Content .\Temp\Win11AddOldContextMenu.reg) -Replace "HKEY_LOCAL_MACHINE", "HKEY_USERS\$UUID" | Set-Content .\Temp\$UUID\Win11AddOldContextMenu.reg
+				#Software\Classes is a separate hive - HKU\UUID\Software\Classes only leads there while the user is logged in
+				(Get-Content .\Temp\Win11AddOldContextMenu.reg) -Replace "HKEY_LOCAL_MACHINE\\Software\\Classes", "HKEY_USERS\${UUID}_Classes" | Set-Content .\Temp\$UUID\Win11AddOldContextMenu.reg
 				(Get-Content .\Temp\ShowFileExtensions.reg) -Replace "HKEY_LOCAL_MACHINE", "HKEY_USERS\$UUID" | Set-Content .\Temp\$UUID\ShowFileExtensions.reg
 				(Get-Content .\Temp\ShowHiddenFiles.reg) -Replace "HKEY_LOCAL_MACHINE", "HKEY_USERS\$UUID" | Set-Content .\Temp\$UUID\ShowHiddenFiles.reg
 			}

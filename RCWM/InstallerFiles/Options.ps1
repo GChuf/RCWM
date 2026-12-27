@@ -57,7 +57,12 @@ if ( ($winVerMajor -ge 11) -or ( ($winVerMajor -eq 10) -and ($build -ge 22000) )
 			$profilePathKey.Close()
 
 			try {
-				reg load HKU\$UUID "$profilePath\NTUSER.DAT" 2>&1>$null
+				#the keys go to HKCU\Software\Classes, which is stored in UsrClass.dat, not in NTUSER.DAT
+				reg query "HKU\${UUID}_Classes" 2>&1>$null
+				if ($LASTEXITCODE -eq 0) {continue} #user is logged in - reg load would succeed and the hive would get unloaded below
+				$hive = "$profilePath\AppData\Local\Microsoft\Windows\UsrClass.dat"
+				if (-not [System.IO.File]::Exists($hive)) {throw "$hive does not exist"} #reg load would create the file
+				reg load "HKU\${UUID}_Classes" $hive 2>&1>$null
 				if ($LASTEXITCODE -ne 0) {throw "reg load failed with exit code $LASTEXITCODE"}
 				$loadedHives += $UUID
 				cd $initialLocation
@@ -77,7 +82,7 @@ if ( ($winVerMajor -ge 11) -or ( ($winVerMajor -eq 10) -and ($build -ge 22000) )
 		[gc]::WaitForPendingFinalizers()
 
 		#only unload hives loaded above - logged in users' hives are loaded by windows
-		foreach ($UUID in $loadedHives) { reg unload HKU\$UUID 2>&1>$null }
+		foreach ($UUID in $loadedHives) { reg unload "HKU\${UUID}_Classes" 2>&1>$null }
 
 		cd $initialLocation
 
