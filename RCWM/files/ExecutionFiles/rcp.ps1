@@ -11,7 +11,15 @@
 #/R:1    : Retry once on failed copies (default is 1 million retries - hangs on locked files)
 #/W:1    : Wait 1 second between retries (default 30)
 
+# When moving, these flags are added. Robocopy only deletes what it has moved, everything else stays in the source:
+#/MOV    : move files
+#/MOVE   : move files and folders
+
 # When overwriting, flags remain the same. Destination files with the same names will be overwritten with source files.
+# When moving, these flags are added to also overwrite files that look the same (same size and date) - robocopy would leave them in the source:
+#/IS     : Include Same files.
+#/IT     : Include Tweaked files (different attributes).
+#/IM     : Include Modified files (different change time) - only in newer windows versions.
 
 # When merging, these flags are added to not overwrite any files:
 #/XC     : eXclude Changed files.
@@ -116,6 +124,22 @@ function NoListAvailable {
 		Wait-Seconds 3
 		exit
 	}
+}
+
+#flag for folders and files: /MOV would leave empty folders in the source, /MOVE could delete the folder that a single file was in
+function Get-Flag {
+	if ($command -eq "rcmov" -and $isDirectory) { return "/MOVE" }
+	return $flag
+}
+
+#true if something was not copied or moved
+function Test-Failed {
+	#after a move the source has to be gone. The exit code doesn't tell if files were skipped, or if robocopy was closed
+	if ($command -eq "rcmov" -and ((Test-Directory $fullPath) -or (Test-File $fullPath))) {
+		Write-ColorLine "Not everything was moved, this still exists: $fullPath" red
+		return $true
+	}
+	return ($LASTEXITCODE -ge 8) #anything less than 8 is OK from robocopy
 }
 
 #remove a directory and its subdirectories, but only the ones that are empty - never deletes files
@@ -432,22 +456,10 @@ If ( $copy -eq $True ) {
 					continue
 				}
 			}
-			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
-			& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
-			if ($LASTEXITCODE -ge 8) { $failedCount++ }
+			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
+			& $robocopy "$sourceDirFullPath" "$destination" "$filename" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+			if (Test-Failed) { $failedCount++ }
 
-			if ($command -eq "rcmov" -and $isDirectory) {
-				if ($LASTEXITCODE -lt 8) { #anything less than 8 is OK from robocopy
-					#Write-Host "removing: $sourceDirFullPath"
-					cmd.exe /c rd /s /q "$sourceDirFullPath"
-					if (!$?) { #if last command failed
-						Write-Line "Error!"
-						Wait-Seconds 3
-						exit
-					}
-				}
-			}
-		
 			Write-Line "Finished $string3 $sourceDirFullPath\$filename"
 		}
 	}
@@ -492,10 +504,16 @@ If ( $copy -eq $True ) {
 			}
 			$merge
 
+			$overwriteFlags = $null
+			if ($command -eq "rcmov") {
+				$overwriteFlags = "/IS", "/IT"
+				if ((& $robocopy "/?") -match "/IM ") { $overwriteFlags += "/IM" }
+			}
+
 			Do {
 				$Valid = $True
 				Write-Line "Would you like to [O]verwrite files, [M]erge, or [A]bort?"
-				Write-Line "Overwrite flags: /E"
+				Write-Line "Overwrite flags: /E $overwriteFlags"
 				Write-Line "Merge flags:     /E /XC /XN /XO"
 				[string]$prompt = Read-Line "(O/M/A)"
 				Switch ($prompt) {
@@ -555,18 +573,9 @@ If ( $copy -eq $True ) {
 								continue
 							}
 
-							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
-							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
-							if ($LASTEXITCODE -ge 8) { $failedCount++ }
-
-							if ($command -eq "rcmov" -and $isDirectory) {
-								if ($LASTEXITCODE -lt 8) { #anything less than 8 is OK from robocopy
-									#Write-Host "removing: $sourceDirFullPath"
-									cmd.exe /c rd /s /q "$sourceDirFullPath"
-								} else {
-									Write-ColorLine "Robocopy failed (exit code $LASTEXITCODE), source not removed: $sourceDirFullPath" red
-								}
-							}
+							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $(Get-Flag) $copyEmptyDirectoriesFlag $overwriteFlags /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
+							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $(Get-Flag) $copyEmptyDirectoriesFlag $overwriteFlags /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+							if (Test-Failed) { $failedCount++ }
 
 							Write-Line "Finished $string3 $sourceDirFullPath\$filename"
 
