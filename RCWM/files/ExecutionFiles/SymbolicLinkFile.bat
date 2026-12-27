@@ -5,10 +5,10 @@ rem 65001: UTF-8 does not work on Win7
 chcp 65001 > nul
 title RCWM: File Symbolic Link
 
-set curdir=%cd%
+set "curdir=%cd%"
 set "file="
 FOR /F "tokens=*" %%g IN ('powershell -NoProfile "$a='(default)'; if ( (Get-Item -Path Registry::HKCU\SOFTWARE\RCWM\flink).property -eq $a) { echo 0 } else { echo (Get-Item -Path Registry::HKCU\SOFTWARE\RCWM\flink).property }"') do (SET file=%%g)
-cd %curdir%
+cd /d "%curdir%"
 
 IF "%file%" == "" set "file=0"
 IF "%file%" == "0" (
