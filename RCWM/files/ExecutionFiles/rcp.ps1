@@ -142,6 +142,25 @@ function Test-Failed {
 	return ($LASTEXITCODE -ge 8) #anything less than 8 is OK from robocopy
 }
 
+#true if the source is somewhere inside $folder, even through a mapped drive or a link
+function Test-SourceInside([string]$folder) {
+	if (($fullPath + "\").StartsWith($folder + "\", [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+
+	#different paths - create a temporary file in the source and look for it in the folder (/L only lists files)
+	$file = "rcwm-" + [System.Guid]::NewGuid() + ".tmp"
+	$time = [System.IO.Directory]::GetLastWriteTimeUtc($fullPath)
+	try { $stream = [System.IO.File]::Create("$fullPath\$file", 1, [System.IO.FileOptions]::DeleteOnClose) } catch { return $false } #no write access
+
+	& $robocopy $folder "$env:TEMP\$file" $file /L /S /XJD /R:0 /MT:32 > $null
+	$exitCode = $LASTEXITCODE
+	$stream.Close()
+	try { [System.IO.Directory]::SetLastWriteTimeUtc($fullPath, $time) } catch {}
+
+	#1: found, 8: some folders can't be read - then /MIR can't delete anything in them either
+	if (-not (0, 1, 8, 9 -contains $exitCode)) { Stop-Mirror "could not check if the source is inside the destination" }
+	return [bool]($exitCode -band 1)
+}
+
 #links (junctions, symbolic links) to other folders inside the destination of a mirror, without the path of the destination
 function Get-Links([string]$subDir) {
 	#powershell 4 and less can't list folders with longer paths
@@ -433,6 +452,12 @@ If ( $copy -eq $True ) {
 			}
 			if ($isDirectory -and (Test-DestinationInside $fullPath $sourceDir)) {
 				Write-ColorLine "Can't $string4 a folder into itself: $fullPath" red
+				$failedCount++
+				continue
+			}
+			if ($command -eq "miror" -and (Test-SourceInside $destination)) {
+				#the source doesn't contain itself, so /MIR would delete it
+				Write-ColorLine "Can't mirror $fullPath - it's inside the destination and would be deleted" red
 				$failedCount++
 				continue
 			}
