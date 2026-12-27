@@ -64,7 +64,16 @@ function Clear-List {
 }
 
 function Test-Directory([string]$path) { [System.IO.Directory]::Exists($path) }
-function Test-File([string]$path) { [System.IO.File]::Exists($path) }
+function Test-File([string]$path) {
+	if ($path.Length -lt 260) { return [System.IO.File]::Exists($path) }
+
+	#windows powershell doesn't find files with longer paths (unless they are enabled in windows), but it can list them
+	try {
+		return ([System.IO.Directory]::GetFiles($path.Substring(0, $path.LastIndexOf("\"))) -contains $path)
+	} catch {
+		return $true #can't tell - better to ask than to overwrite the file
+	}
+}
 
 #folder of a file, without the trailing backslash - windows powershell quotes paths with spaces,
 #and the backslash in "C:\my folder\" would escape the closing quote. Drives keep it (C:\)
