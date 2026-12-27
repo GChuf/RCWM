@@ -4,6 +4,8 @@ Windows Registry Editor Version 5.00
 
 [-HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Directory\shell\rcopy]
 
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Classes\*\shell\rcopy]
+
 [-HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Directory\Background\shell\rpaste]
 
 ; end

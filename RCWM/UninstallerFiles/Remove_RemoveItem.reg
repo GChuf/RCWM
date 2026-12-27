@@ -6,4 +6,6 @@ Windows Registry Editor Version 5.00
 
 [-HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Directory\shell\rmdir\command]
 
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Classes\*\shell\rmdir]
+
 ;done
