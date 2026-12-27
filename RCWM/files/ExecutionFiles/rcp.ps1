@@ -31,6 +31,14 @@ $Host.UI.RawUI.WindowTitle = "RCWM: robocopy"
 
 $robocopy = "$env:SystemRoot\System32\robocopy.exe"
 
+#folder of a file, without the trailing backslash - windows powershell quotes paths with spaces,
+#and the backslash in "C:\my folder\" would escape the closing quote. Drives keep it (C:\)
+function Get-ParentFolder([string]$path, [string]$name) {
+	$folder = $path.Substring(0, $path.Length - $name.Length - 1)
+	if ($folder.EndsWith(":")) { $folder += "\" }
+	return $folder
+}
+
 function NoListAvailable {
 	if ($mode -eq "m") {
 		echo "List of folders to be $string1 does not exist!"
@@ -274,8 +282,7 @@ If ( $copy -eq $True ) {
 			#and is empty in case source is a folder
 			#$sourceDirFullPath = ($fullPath -replace "\\$filename$", "") - does not work for special chars inside filename
 
-			$stringLength = $fullPath.length - $fileName.length
-			$sourceDirFullPath = $fullpath.substring(0,$stringLength)
+			$sourceDirFullPath = Get-ParentFolder $fullPath $filename
 
 			#dest: target dir
 			[string]$destination = [string]$destDir
@@ -411,8 +418,7 @@ If ( $copy -eq $True ) {
 
 								#trim filename from the path - filename is passed as another argument into robocopy
 								#and is empty in case source is a folder
-								$stringLength = $fullPath.length - $fileName.length
-								$sourceDirFullPath = $fullpath.substring(0,$stringLength)
+								$sourceDirFullPath = Get-ParentFolder $fullPath $filename
 
 
 								#dest: target dir
@@ -484,8 +490,7 @@ If ( $copy -eq $True ) {
 
 								#trim filename from the path - filename is passed as another argument into robocopy
 								#and is empty in case source is a folder
-								$stringLength = $fullPath.length - $fileName.length
-								$sourceDirFullPath = $fullpath.substring(0,$stringLength)
+								$sourceDirFullPath = Get-ParentFolder $fullPath $filename
 								#dest: target dir
 								[string]$destination = [string]$destDir
 
