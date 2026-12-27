@@ -3,7 +3,8 @@
 
 $host.UI.RawUI.WindowTitle = "RCWM: SCP to ..."
 
-$item = '"' + $args[0] + '"'
+#powershell adds quotes to paths with spaces by itself - with our own quotes, scp gets them as part of the path in pwsh 7.3+
+$item = $args[0]
 
 #read previous from reg
 
@@ -14,7 +15,7 @@ $dest = Read-Host "Enter destination directory (default is /tmp)"
 if ($dest -eq "") {$dest = "/tmp"}
 
 $command = $user + "@" + $h0st + ":" + $dest
-Write-Host "Executing scp -r $item $command"
+Write-Host "Executing scp -r `"$item`" $command"
 # scp writes its own error message to the console; keep the window open so it can be read
 try {
 	scp -r $item $command

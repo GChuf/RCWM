@@ -11,8 +11,8 @@ if ($path.Length -eq 3 -and $path[2] -eq '"') {
 	$dest = '"' + $path + '\"'
     $path += '\\'
 } else {
-	$path = '"' + $path + '"'
-	$dest = $path
+	#powershell adds quotes to paths with spaces by itself - with our own quotes, scp gets them as part of the path in pwsh 7.3+
+	$dest = '"' + $path + '"'
 }
 
 
