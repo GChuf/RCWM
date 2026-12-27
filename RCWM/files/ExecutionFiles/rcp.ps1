@@ -126,6 +126,19 @@ function NoListAvailable {
 	}
 }
 
+#robocopy reads names that start with "-" as options: a file called "-mir" would delete everything else in the destination
+#use "?mir" for such files, and exclude the other files that it also stands for (e.g. "amir")
+function Get-FileFilter([string]$folder, [string]$name) {
+	if (-not $name.StartsWith("-")) { return $name }
+
+	$filter = "?" + $name.Substring(1)
+	$filter
+	foreach ($file in [System.IO.Directory]::GetFiles($folder, $filter)) {
+		$otherName = $file.Substring($file.LastIndexOf("\") + 1)
+		if ($otherName -ne $name) { "/XF"; $otherName }
+	}
+}
+
 #flag for folders and files: /MOV would leave empty folders in the source, /MOVE could delete the folder that a single file was in
 function Get-Flag {
 	if ($command -eq "rcmov" -and $isDirectory) { return "/MOVE" }
@@ -497,8 +510,9 @@ If ( $copy -eq $True ) {
 					continue
 				}
 			}
-			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
-			& $robocopy "$sourceDirFullPath" "$destination" "$filename" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+			$fileFilter = Get-FileFilter $sourceDirFullPath $filename
+			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$fileFilter`" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
+			& $robocopy "$sourceDirFullPath" "$destination" $fileFilter $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
 			if (Test-Failed) { $failedCount++ }
 
 			Write-Line "Finished $string3 $sourceDirFullPath\$filename"
@@ -631,8 +645,9 @@ If ( $copy -eq $True ) {
 								continue
 							}
 
-							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $(Get-Flag) $copyEmptyDirectoriesFlag $overwriteFlags /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
-							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $(Get-Flag) $copyEmptyDirectoriesFlag $overwriteFlags /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
+							$fileFilter = Get-FileFilter $sourceDirFullPath $filename
+							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$fileFilter`" $(Get-Flag) $copyEmptyDirectoriesFlag $overwriteFlags /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
+							& $robocopy "$sourceDirFullPath" "$destination" $fileFilter $(Get-Flag) $copyEmptyDirectoriesFlag $overwriteFlags /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32
 							if (Test-Failed) { $failedCount++ }
 
 							Write-Line "Finished $string3 $sourceDirFullPath\$filename"
@@ -693,8 +708,9 @@ If ( $copy -eq $True ) {
 								continue
 							}
 
-							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32"
-							& $robocopy "$sourceDirFullPath" "$destination" "$filename" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32
+							$fileFilter = Get-FileFilter $sourceDirFullPath $filename
+							Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$fileFilter`" $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32"
+							& $robocopy "$sourceDirFullPath" "$destination" $fileFilter $(Get-Flag) $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /XC /XN /XO /R:1 /W:1 /MT:32
 							if ($LASTEXITCODE -ge 8) { $failedCount++ }
 
 							if ($command -eq "rcmov" -and $isDirectory) {
