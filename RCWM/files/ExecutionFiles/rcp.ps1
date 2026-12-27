@@ -66,8 +66,34 @@ function Get-ParentFolder([string]$path, [string]$name) {
 	return $folder
 }
 
+#true if both paths lead to the same folder, even through a mapped drive or a link
 function Test-SameDirectory([string]$path1, [string]$path2) {
-	return [string]::Equals($path1.TrimEnd("\"), $path2.TrimEnd("\"), [System.StringComparison]::OrdinalIgnoreCase)
+	$path1 = $path1.TrimEnd("\")
+	$path2 = $path2.TrimEnd("\")
+	if ([string]::Equals($path1, $path2, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+
+	#different paths - create a temporary file in the first folder and check if it shows up in the second one
+	$file = "\rcwm-" + [System.Guid]::NewGuid() + ".tmp"
+	try {
+		$stream = [System.IO.File]::Create($path1 + $file, 1, [System.IO.FileOptions]::DeleteOnClose)
+		$found = Test-File ($path2 + $file)
+		$stream.Close()
+		return $found
+	} catch {
+		return $false #no write access
+	}
+}
+
+#true if the destination is $folder or a folder inside it, even through a mapped drive or a link
+#$name has to exist in the destination - then it also has to show up inside $folder, so most folders can be ruled out quickly
+function Test-DestinationInside([string]$folder, [string]$name) {
+	$parts = ([string]$destDir).split("\")
+	$subDir = ""
+	for ($i = $parts.Length - 1; $i -ge 0; $i--) {
+		if ((Test-Directory "$folder$subDir\$name") -and (Test-SameDirectory $destDir "$folder$subDir")) { return $true }
+		$subDir = "\" + $parts[$i] + $subDir
+	}
+	return $false
 }
 
 function NoListAvailable {
@@ -365,6 +391,11 @@ If ( $copy -eq $True ) {
 				$failedCount++
 				continue
 			}
+			if ($isDirectory -and (Test-DestinationInside $fullPath $sourceDir)) {
+				Write-ColorLine "Can't $string4 a folder into itself: $fullPath" red
+				$failedCount++
+				continue
+			}
 			#store folders for merge prompt
 			#overwrite - or just copy
 			[string[]]$merge += $fullPath
@@ -393,6 +424,12 @@ If ( $copy -eq $True ) {
 					Write-Line "Error! $($_.Exception.Message.Trim())"
 					Wait-Seconds 3
 					exit
+				}
+				if (Test-DestinationInside $fullPath $sourceDir) {
+					[System.IO.Directory]::Delete($destination) #the empty folder from above
+					Write-ColorLine "Can't $string4 a folder into itself: $fullPath" red
+					$failedCount++
+					continue
 				}
 			}
 			Write-Line "Executing $robocopy `"$sourceDirFullPath`" `"$destination`" `"$filename`" $flag $copyEmptyDirectoriesFlag /NP /NJH /NJS /NC /NS /R:1 /W:1 /MT:32"
