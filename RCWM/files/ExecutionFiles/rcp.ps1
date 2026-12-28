@@ -14,6 +14,7 @@
 # When moving, these flags are added. Robocopy only deletes what it has moved, everything else stays in the source:
 #/MOV    : move files
 #/MOVE   : move files and folders
+#/XJD    : eXclude links to other folders (Junctions, symbolic links) - robocopy would take the files out of those folders
 
 # When overwriting, flags remain the same. Destination files with the same names will be overwritten with source files.
 # When moving, these flags are added to also overwrite files that look the same (same size and date) - robocopy would leave them in the source:
@@ -154,8 +155,20 @@ function Get-FileFilter([string]$folder, [string]$name) {
 
 #flag for folders and files: /MOV would leave empty folders in the source, /MOVE could delete the folder that a single file was in
 function Get-Flag {
-	if ($command -eq "rcmov" -and $isDirectory) { return "/MOVE" }
+	if ($command -eq "rcmov" -and $isDirectory) { return "/MOVE", "/XJD" }
 	return $flag
+}
+
+#true if the folder that should be moved is a link (junction, symbolic link). /XJD only works for links inside of it
+function Test-MovedLink {
+	if ($command -ne "rcmov" -or -not $isDirectory) { return $false }
+	if (-not ([System.IO.File]::GetAttributes($fullPath) -band [System.IO.FileAttributes]::ReparsePoint)) { return $false }
+
+	#OneDrive folders have the same attribute, but their own tags (0x9000...)
+	if (@(& "$env:SystemRoot\System32\fsutil.exe" reparsepoint query $fullPath)[0] -match "0x9000") { return $false }
+
+	Write-ColorLine "Can't move $fullPath - it's a link to another folder" red
+	return $true
 }
 
 #true if something was not copied or moved
@@ -163,6 +176,7 @@ function Test-Failed {
 	#after a move the source has to be gone. The exit code doesn't tell if files were skipped, or if robocopy was closed
 	if ($command -eq "rcmov" -and ((Test-Directory $fullPath) -or (Test-File $fullPath))) {
 		Write-ColorLine "Not everything was moved, this still exists: $fullPath" red
+		if ($isDirectory) { Write-ColorLine "Links to other folders are not moved, only files and normal folders" red }
 		return $true
 	}
 	return ($LASTEXITCODE -ge 8) #anything less than 8 is OK from robocopy
@@ -487,6 +501,10 @@ If ( $copy -eq $True ) {
 				$failedCount++
 				continue
 			}
+			if (Test-MovedLink) {
+				$failedCount++
+				continue
+			}
 			#store folders for merge prompt
 			#overwrite - or just copy
 			[string[]]$merge += $fullPath
@@ -505,6 +523,10 @@ If ( $copy -eq $True ) {
 					#e.g. a different volume mounted into a folder, or files in use - fall back to robocopy
 					Write-Line "Could not move by renaming ($($_.Exception.Message.Trim())), using robocopy ..."
 				}
+			}
+			if (Test-MovedLink) {
+				$failedCount++
+				continue
 			}
 
 			#if the source! is a folder, make new directory with the same name as the folder being copied
@@ -732,7 +754,7 @@ If ( $copy -eq $True ) {
 									Write-ColorLine "Robocopy failed for some files (exit code $LASTEXITCODE)" red
 								}
 								if (Test-Directory $sourceDirFullPath) {
-									Write-ColorLine "Files that were not moved are still in $sourceDirFullPath" yellow
+									Write-ColorLine "Files and links that were not moved are still in $sourceDirFullPath" yellow
 								}
 							}
 
